@@ -113,6 +113,15 @@ export async function runSupervisor(
 		const nextAttempt = (attempts.at(-1) ?? 0) + 1;
 		mkdirSync(attemptDir(runId, spec.id, nextAttempt, storeCwd), { recursive: true });
 
+		// Write meta.json before potentially slow worktree setup so status polling
+		// never observes an attempt directory without a live pid.
+		const initialMeta: AttemptMeta = {
+			n: nextAttempt,
+			pid: process.pid,
+			startedAt: new Date().toISOString(),
+		};
+		writeJsonAtomic(attemptMetaPath(runId, spec.id, nextAttempt, storeCwd), initialMeta);
+
 		let taskCwd = runCwd;
 		let worktree: string | undefined;
 		let branch: string | undefined;
@@ -121,16 +130,12 @@ export async function runSupervisor(
 			taskCwd = wt.worktreeDir;
 			worktree = wt.worktreeDir;
 			branch = wt.branch;
+			writeJsonAtomic(attemptMetaPath(runId, spec.id, nextAttempt, storeCwd), {
+				...initialMeta,
+				worktree,
+				branch,
+			});
 		}
-
-		const meta: AttemptMeta = {
-			n: nextAttempt,
-			pid: process.pid,
-			startedAt: new Date().toISOString(),
-			worktree,
-			branch,
-		};
-		writeJsonAtomic(attemptMetaPath(runId, spec.id, nextAttempt, storeCwd), meta);
 
 		const controller = new AbortController();
 		const eventsPath = attemptEventsPath(runId, spec.id, nextAttempt, storeCwd);
