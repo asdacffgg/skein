@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import * as clack from "@clack/prompts";
 import { Command } from "@commander-js/extra-typings";
 import { probeAcpAgent, resolveAdapterCommand, runAcpPrompt } from "./acp.ts";
+import { buildAdvisorBrief, readGitDiff } from "./advisor.ts";
 import { startMcpStdioServer } from "./mcp.ts";
 import {
 	buildOpencodeConfigContent,
@@ -27,9 +28,11 @@ import {
 	saveProfile,
 } from "./profiles.ts";
 import type {
+	AdapterKind,
 	McpPolicy,
 	PermissionPolicy,
 	ProfileInput,
+	ProfileRole,
 	RunSelect,
 	RunShape,
 	WorkspaceMode,
@@ -164,19 +167,23 @@ profileCmd
 	.command("add")
 	.argument("[name]", "Profile name")
 	.description("Add or update a profile (interactive when --model is omitted).")
-	.option("--adapter <adapter>", "Adapter name", "opencode")
+	.option("--adapter <adapter>", "Adapter name: opencode, claude, or codex", "opencode")
+	.option("--role <role>", "Profile role: worker or advisor", "worker")
 	.option("--model <model>", "Model ID (provider/model)")
 	.option("--effort <effort>", "Effort level (low, high, max, etc.)")
 	.option("--mcp <policy>", "MCP policy: none, inherit, or comma-separated allowlist", "none")
-	.option("--permissions <policy>", "Permission policy: write or readonly", "write")
+	.option("--permissions <policy>", "Permission policy: write or readonly")
 	.option("--repo", "Save to repository .skein/profiles.toml instead of global config", false)
 	.option("--json", "Output JSON", false)
 	.action(async (argName, opts) => {
 		try {
-			if (opts.adapter !== "opencode") {
+			if (opts.adapter !== "opencode" && opts.adapter !== "claude" && opts.adapter !== "codex") {
 				exitWithError(`Unsupported adapter: ${opts.adapter}`, opts.json, EXIT_USAGE);
 			}
-			if (opts.permissions !== "write" && opts.permissions !== "readonly") {
+			if (opts.role !== "worker" && opts.role !== "advisor") {
+				exitWithError(`Invalid --role: ${opts.role}`, opts.json, EXIT_USAGE);
+			}
+			if (opts.permissions && opts.permissions !== "write" && opts.permissions !== "readonly") {
 				exitWithError(`Invalid --permissions: ${opts.permissions}`, opts.json, EXIT_USAGE);
 			}
 
@@ -184,7 +191,10 @@ profileCmd
 			let model = opts.model;
 			let effort = opts.effort;
 			let mcp = parseMcpFlag(opts.mcp);
-			let permissions: PermissionPolicy = opts.permissions;
+			const role: ProfileRole = opts.role;
+			let permissions: PermissionPolicy =
+				(opts.permissions as PermissionPolicy | undefined) ??
+				(role === "advisor" ? "readonly" : "write");
 
 			if (!name || !model) {
 				if (!process.stdin.isTTY) {
@@ -252,7 +262,8 @@ profileCmd
 			}
 
 			const input: ProfileInput = {
-				adapter: "opencode",
+				adapter: opts.adapter as AdapterKind,
+				role,
 				model,
 				effort,
 				mcp,
@@ -296,7 +307,7 @@ profileCmd
 				const mcpText = Array.isArray(p.mcp) ? p.mcp.join(",") : p.mcp;
 				const effortText = p.effort ?? "default";
 				process.stdout.write(
-					`${p.name.padEnd(12)} ${p.adapter.padEnd(10)} ${p.model}  effort=${effortText}  mcp=${mcpText}  perm=${p.permissions}  (${p.source})\n`,
+					`${p.name.padEnd(12)} ${p.role.padEnd(8)} ${p.adapter.padEnd(10)} ${p.model}  effort=${effortText}  mcp=${mcpText}  perm=${p.permissions}  (${p.source})\n`,
 				);
 			}
 		} catch (err) {
@@ -810,6 +821,57 @@ program
 				}
 				await new Promise((r) => setTimeout(r, 200));
 			}
+		} catch (err) {
+			exitWithError(err, opts.json);
+		}
+	});
+
+program
+	.command("advise")
+	.description("Run a read-only Advisor review (MiniMax Code / Judge style).")
+	.requiredOption("-p, --profile <name>", "Advisor profile name")
+	.argument("<question>", "What to review or advise on")
+	.option("--cwd <dir>", "Working directory")
+	.option("--diff [base]", "Attach git diff (optionally against base ref)")
+	.option("--timeout <seconds>", "Timeout in seconds")
+	.option("--json", "Output JSON", false)
+	.action(async (question, opts) => {
+		try {
+			const baseProfile = resolveProfile(opts.profile);
+			const profile = {
+				...baseProfile,
+				role: "advisor" as const,
+				permissions: "readonly" as const,
+			};
+			const cwd = opts.cwd ? resolve(opts.cwd) : process.cwd();
+			const diff =
+				opts.diff === undefined
+					? undefined
+					: readGitDiff(cwd, typeof opts.diff === "string" ? opts.diff : undefined);
+			const brief = buildAdvisorBrief({ question, diff });
+			const timeoutMs = opts.timeout !== undefined ? Number(opts.timeout) * 1000 : undefined;
+			const result = await runAcpPrompt({
+				profile,
+				brief,
+				cwd,
+				timeoutMs: timeoutMs !== undefined && Number.isFinite(timeoutMs) ? timeoutMs : undefined,
+				onTextChunk: opts.json ? undefined : (chunk) => process.stdout.write(chunk),
+			});
+
+			if (opts.json) {
+				writeJson(result);
+			} else {
+				if (result.text && !result.text.endsWith("\n")) process.stdout.write("\n");
+				const cost =
+					result.usage.costUsd !== undefined ? ` cost=$${result.usage.costUsd.toFixed(6)}` : "";
+				process.stderr.write(
+					`[skein advisor] status=${result.status} verdict=${result.verdict ?? "-"} duration=${formatDuration(result.durationMs)}${cost} session=${result.sessionId ?? "-"}\n`,
+				);
+			}
+
+			const ok =
+				result.status === "ok" && result.verdict !== "ISSUES" && result.verdict !== "BLOCKED";
+			process.exit(ok ? EXIT_OK : EXIT_FAILED);
 		} catch (err) {
 			exitWithError(err, opts.json);
 		}

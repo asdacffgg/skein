@@ -33,6 +33,7 @@ describe("ACP client against fake agent", () => {
 			profile: {
 				name: "worker",
 				adapter: "opencode",
+				role: "worker",
 				model: "fake/fast",
 				effort: "high",
 				mcp: "none",
@@ -59,6 +60,7 @@ describe("ACP client against fake agent", () => {
 			profile: {
 				name: "writer",
 				adapter: "opencode",
+				role: "worker",
 				model: "fake/default",
 				mcp: "none",
 				permissions: "write",
@@ -74,6 +76,7 @@ describe("ACP client against fake agent", () => {
 			profile: {
 				name: "judge",
 				adapter: "opencode",
+				role: "worker",
 				model: "fake/default",
 				mcp: "none",
 				permissions: "readonly",
@@ -91,6 +94,7 @@ describe("ACP client against fake agent", () => {
 			profile: {
 				name: "worker",
 				adapter: "opencode",
+				role: "worker",
 				model: "fake/default",
 				mcp: "none",
 				permissions: "write",

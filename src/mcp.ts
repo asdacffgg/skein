@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { buildAdvisorBrief } from "./advisor.ts";
 import { loadMergedProfiles } from "./profiles.ts";
 import { RunSelectSchema, RunShapeSchema, WorkspaceModeSchema } from "./schema.ts";
 import {
@@ -213,6 +214,49 @@ export function createSkeinMcpServer(storeCwd = process.cwd()): McpServer {
 				}
 			}
 			return jsonContent({ ok: true, runId, cancelled });
+		},
+	);
+
+	server.registerTool(
+		"advisor_review",
+		{
+			description:
+				"Attach a read-only Advisor task (MiniMax Code / Judge style) to review a target task with concrete evidence.",
+			inputSchema: {
+				runId: z.string().min(1).describe("Run ID."),
+				taskId: z.string().min(1).describe("Target task ID to review."),
+				profile: z.string().min(1).describe("Advisor profile name."),
+				advisorTaskId: z
+					.string()
+					.min(1)
+					.optional()
+					.describe("Optional task ID (default: advise-<taskId>)."),
+				question: z.string().optional().describe("Specific review question or criteria."),
+			},
+		},
+		async ({ runId, taskId, profile, advisorTaskId, question }) => {
+			const target = deriveTaskStatuses(runId, storeCwd).find((t) => t.spec.id === taskId);
+			if (!target) {
+				throw new Error(`Task "${taskId}" not found in run "${runId}".`);
+			}
+			const brief = buildAdvisorBrief({
+				question:
+					question ??
+					"Review the worker's output and evidence. Flag bugs, missing checks, or risks with concrete citations.",
+				targetTask: target,
+			});
+			const spec = addTask(
+				{
+					runId,
+					id: advisorTaskId ?? `advise-${taskId}`,
+					profile,
+					brief,
+					deps: [taskId],
+					workspace: "readonly",
+				},
+				storeCwd,
+			);
+			return jsonContent({ ok: true, runId, advisorTask: spec });
 		},
 	);
 

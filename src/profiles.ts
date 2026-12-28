@@ -28,6 +28,7 @@ export function writeProfilesFile(filePath: string, profiles: Record<string, Pro
 	for (const [name, p] of Object.entries(profiles).sort(([a], [b]) => a.localeCompare(b))) {
 		const entry: Record<string, unknown> = {
 			adapter: p.adapter,
+			role: p.role,
 			model: p.model,
 			mcp: p.mcp,
 			permissions: p.permissions,

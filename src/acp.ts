@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
+import { resolveExternalAcpBinary } from "./advisor.ts";
 import { buildOpencodeConfigContent, resolveOpencodeBinary } from "./opencode.ts";
 import { parseVerdict } from "./report.ts";
 import type { ExecResult, PermissionPolicy, Profile, Usage } from "./schema.ts";
@@ -46,6 +47,10 @@ export function resolveAdapterCommand(profile: Profile): AcpCommand {
 			env.OPENCODE_CONFIG_CONTENT = configContent;
 		}
 		return { command: exe, args: ["acp"], env };
+	}
+	if (profile.adapter === "claude" || profile.adapter === "codex") {
+		const bin = resolveExternalAcpBinary(profile.adapter);
+		return { command: bin.command, args: bin.args, env: { ...process.env } };
 	}
 	throw new Error(`Unsupported adapter: ${String(profile.adapter)}`);
 }
@@ -197,13 +202,16 @@ export async function runAcpPrompt(options: RunAcpOptions): Promise<ExecResult> 
 		appendEvent(options.eventsPath, { type: "stderr", text: chunk });
 	});
 
+	const effectivePermissions: PermissionPolicy =
+		options.profile.role === "advisor" ? "readonly" : options.profile.permissions;
+
 	const stream = toNodeStream(child);
 	const app = acp.client({ name: "skein" });
 	app.onRequest("session/request_permission", (cx) => {
-		const response = selectPermissionOption(cx.params.options, options.profile.permissions);
+		const response = selectPermissionOption(cx.params.options, effectivePermissions);
 		appendEvent(options.eventsPath, {
 			type: "permission",
-			policy: options.profile.permissions,
+			policy: effectivePermissions,
 			toolCall: cx.params.toolCall.title ?? cx.params.toolCall.toolCallId,
 			outcome: response.outcome,
 		});
@@ -243,7 +251,7 @@ export async function runAcpPrompt(options: RunAcpOptions): Promise<ExecResult> 
 
 			const configOptions = session.newSessionResponse.configOptions;
 			const modeValues = extractSelectValues(configOptions, "mode");
-			if (options.profile.permissions === "readonly" && modeValues.includes("plan")) {
+			if (effectivePermissions === "readonly" && modeValues.includes("plan")) {
 				await agent.request("session/set_config_option", {
 					sessionId,
 					configId: "mode",

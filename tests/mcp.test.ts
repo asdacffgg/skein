@@ -28,6 +28,7 @@ describe("skein MCP server", () => {
 			"worker",
 			{
 				adapter: "opencode",
+				role: "worker",
 				model: "fake/fast",
 				effort: "high",
 				mcp: "none",
@@ -45,6 +46,7 @@ describe("skein MCP server", () => {
 		const { tools } = await client.listTools();
 		const names = tools.map((t) => t.name).sort();
 		expect(names).toEqual([
+			"advisor_review",
 			"profiles_list",
 			"run_create",
 			"run_show",
@@ -86,6 +88,23 @@ describe("skein MCP server", () => {
 			await client.callTool({ name: "task_result", arguments: { runId, taskId: "t1" } }),
 		);
 		expect(task.state).toBe("cancelled");
+
+		const advise = parseToolJson(
+			await client.callTool({
+				name: "advisor_review",
+				arguments: { runId, taskId: "t1", profile: "worker", question: "Check safety" },
+			}),
+		);
+		const advisorTask = advise.advisorTask as {
+			id: string;
+			deps: string[];
+			workspace: string;
+			brief: string;
+		};
+		expect(advisorTask.id).toBe("advise-t1");
+		expect(advisorTask.deps).toEqual(["t1"]);
+		expect(advisorTask.workspace).toBe("readonly");
+		expect(advisorTask.brief).toContain("Check safety");
 
 		await client.close();
 		await server.close();

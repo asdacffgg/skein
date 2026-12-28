@@ -23,14 +23,16 @@ describe("profiles file roundtrip", () => {
 		writeProfilesFile(file, {
 			worker: {
 				adapter: "opencode",
+				role: "worker",
 				model: "magpie/qwen-token-plan/deepseek-v4.1-flash-1214",
 				effort: "high",
 				mcp: "none",
 				permissions: "write",
 			},
-			judge: {
-				adapter: "opencode",
-				model: "magpie/qwen-token-plan/qwen3.8-max",
+			advisor: {
+				adapter: "claude",
+				role: "advisor",
+				model: "claude-opus-4",
 				mcp: ["context7"],
 				permissions: "readonly",
 			},
@@ -39,14 +41,16 @@ describe("profiles file roundtrip", () => {
 		const loaded = readProfilesFile(file);
 		expect(loaded.worker).toEqual({
 			adapter: "opencode",
+			role: "worker",
 			model: "magpie/qwen-token-plan/deepseek-v4.1-flash-1214",
 			effort: "high",
 			mcp: "none",
 			permissions: "write",
 		});
-		expect(loaded.judge).toEqual({
-			adapter: "opencode",
-			model: "magpie/qwen-token-plan/qwen3.8-max",
+		expect(loaded.advisor).toEqual({
+			adapter: "claude",
+			role: "advisor",
+			model: "claude-opus-4",
 			mcp: ["context7"],
 			permissions: "readonly",
 		});

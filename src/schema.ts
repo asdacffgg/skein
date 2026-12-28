@@ -1,7 +1,10 @@
 import { z } from "zod";
 
-export const AdapterKindSchema = z.enum(["opencode"]);
+export const AdapterKindSchema = z.enum(["opencode", "claude", "codex"]);
 export type AdapterKind = z.infer<typeof AdapterKindSchema>;
+
+export const ProfileRoleSchema = z.enum(["worker", "advisor"]);
+export type ProfileRole = z.infer<typeof ProfileRoleSchema>;
 
 export const McpPolicySchema = z.union([
 	z.literal("none"),
@@ -15,6 +18,7 @@ export type PermissionPolicy = z.infer<typeof PermissionPolicySchema>;
 
 export const ProfileInputSchema = z.object({
 	adapter: AdapterKindSchema.default("opencode"),
+	role: ProfileRoleSchema.default("worker"),
 	model: z.string().min(1),
 	effort: z.string().min(1).optional(),
 	mcp: McpPolicySchema.default("none"),

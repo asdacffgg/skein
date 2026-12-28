@@ -31,6 +31,7 @@ function setupTempRepo(): string {
 		"fake",
 		{
 			adapter: "opencode",
+			role: "worker",
 			model: "fake/fast",
 			effort: "high",
 			mcp: "none",
