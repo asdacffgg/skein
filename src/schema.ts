@@ -66,3 +66,64 @@ export const ExecResultSchema = z.object({
 	error: z.string().optional(),
 });
 export type ExecResult = z.infer<typeof ExecResultSchema>;
+
+export const RunShapeSchema = z.enum(["partition", "race"]);
+export type RunShape = z.infer<typeof RunShapeSchema>;
+
+export const RunSelectSchema = z.enum(["first-pass", "rank-all", "best-of"]);
+export type RunSelect = z.infer<typeof RunSelectSchema>;
+
+export const WorkspaceModeSchema = z.enum(["worktree", "shared", "readonly"]);
+export type WorkspaceMode = z.infer<typeof WorkspaceModeSchema>;
+
+export const TaskStateSchema = z.enum([
+	"pending",
+	"ready",
+	"running",
+	"pass",
+	"issues",
+	"blocked",
+	"failed",
+	"cancelled",
+]);
+export type TaskState = z.infer<typeof TaskStateSchema>;
+
+export const RunSpecSchema = z.object({
+	id: z.string().min(1),
+	objective: z.string().min(1),
+	shape: RunShapeSchema.default("partition"),
+	select: RunSelectSchema.optional(),
+	done: z.string().default("All tasks finish with PASS"),
+	maxWorkers: z.number().int().min(1).max(32).default(4),
+	cwd: z.string().min(1),
+	createdAt: z.string(),
+});
+export type RunSpec = z.infer<typeof RunSpecSchema>;
+
+export const TaskSpecSchema = z.object({
+	id: z.string().min(1),
+	runId: z.string().min(1),
+	brief: z.string().min(1),
+	profile: z.string().min(1),
+	deps: z.array(z.string()).default([]),
+	workspace: WorkspaceModeSchema.default("shared"),
+	timeoutMs: z.number().int().positive().optional(),
+	createdAt: z.string(),
+});
+export type TaskSpec = z.infer<typeof TaskSpecSchema>;
+
+export const AttemptMetaSchema = z.object({
+	n: z.number().int().min(1),
+	pid: z.number().int().positive().optional(),
+	startedAt: z.string(),
+	worktree: z.string().optional(),
+	branch: z.string().optional(),
+});
+export type AttemptMeta = z.infer<typeof AttemptMetaSchema>;
+
+export const SupervisorInfoSchema = z.object({
+	pid: z.number().int().positive(),
+	startedAt: z.string(),
+	heartbeatAt: z.string(),
+});
+export type SupervisorInfo = z.infer<typeof SupervisorInfoSchema>;

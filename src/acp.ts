@@ -29,6 +29,7 @@ export type RunAcpOptions = {
 	cwd: string;
 	timeoutMs?: number;
 	cancelGraceMs?: number;
+	abortSignal?: AbortSignal;
 	eventsPath?: string;
 	worktree?: string;
 	branch?: string;
@@ -215,9 +216,11 @@ export async function runAcpPrompt(options: RunAcpOptions): Promise<ExecResult> 
 	let stopReason: string | undefined;
 	let timedOut = false;
 
+	let cancelledByCaller = false;
 	const cancelGraceMs = options.cancelGraceMs ?? 5000;
 	let timeoutHandle: NodeJS.Timeout | undefined;
 	let killHandle: NodeJS.Timeout | undefined;
+	let onAbort: (() => void) | undefined;
 
 	try {
 		await app.connectWith(stream, async (agent) => {
@@ -270,6 +273,14 @@ export async function runAcpPrompt(options: RunAcpOptions): Promise<ExecResult> 
 				});
 			}
 
+			if (options.abortSignal?.aborted) {
+				cancelledByCaller = true;
+				timedOut = true;
+				stopReason = "cancelled";
+				appendEvent(options.eventsPath, { type: "abort_cancel", sessionId });
+				return;
+			}
+
 			const pump = (async () => {
 				for (;;) {
 					const msg = await session.nextUpdate();
@@ -294,19 +305,28 @@ export async function runAcpPrompt(options: RunAcpOptions): Promise<ExecResult> 
 					}
 					appendEvent(options.eventsPath, { type: "session_update", update });
 				}
-			})();
+			})().catch(() => {});
+
+			const triggerCancel = (reason: "timeout_cancel" | "abort_cancel") => {
+				if (cancelledByCaller) return;
+				cancelledByCaller = true;
+				timedOut = true;
+				appendEvent(options.eventsPath, { type: reason, sessionId });
+				void agent.notify("session/cancel", { sessionId: session.sessionId }).catch(() => {});
+				killHandle = setTimeout(() => {
+					appendEvent(options.eventsPath, { type: "timeout_force_kill", sessionId });
+					killProcessTree(child.pid);
+				}, cancelGraceMs);
+				killHandle.unref();
+			};
+
+			if (options.abortSignal) {
+				onAbort = () => triggerCancel("abort_cancel");
+				options.abortSignal.addEventListener("abort", onAbort, { once: true });
+			}
 
 			if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
-				timeoutHandle = setTimeout(() => {
-					timedOut = true;
-					appendEvent(options.eventsPath, { type: "timeout_cancel", sessionId });
-					void agent.notify("session/cancel", { sessionId: session.sessionId });
-					killHandle = setTimeout(() => {
-						appendEvent(options.eventsPath, { type: "timeout_force_kill", sessionId });
-						killProcessTree(child.pid);
-					}, cancelGraceMs);
-					killHandle.unref();
-				}, options.timeoutMs);
+				timeoutHandle = setTimeout(() => triggerCancel("timeout_cancel"), options.timeoutMs);
 				timeoutHandle.unref();
 			}
 
@@ -369,6 +389,9 @@ export async function runAcpPrompt(options: RunAcpOptions): Promise<ExecResult> 
 			error: fullError,
 		};
 	} finally {
+		if (onAbort && options.abortSignal) {
+			options.abortSignal.removeEventListener("abort", onAbort);
+		}
 		if (timeoutHandle) clearTimeout(timeoutHandle);
 		if (killHandle) clearTimeout(killHandle);
 		await waitForExit(child);

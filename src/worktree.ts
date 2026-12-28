@@ -35,6 +35,23 @@ export function createExecWorktree(cwd: string, label = "exec"): WorktreeInfo {
 	return { repoRoot, worktreeDir, branch, baseSha };
 }
 
+export function createTaskWorktree(
+	cwd: string,
+	runId: string,
+	taskId: string,
+	attempt: number,
+): WorktreeInfo {
+	const repoRoot = findRepoRoot(cwd);
+	const baseSha = runGit(["rev-parse", "HEAD"], repoRoot);
+	const branch = `skein/${runId}/${taskId}-a${attempt}`;
+	const baseDir = join(repoRoot, ".skein", "worktrees", runId);
+	mkdirSync(baseDir, { recursive: true });
+	const worktreeDir = join(baseDir, `${taskId}-a${attempt}`);
+
+	runGit(["worktree", "add", "-b", branch, worktreeDir, baseSha], repoRoot);
+	return { repoRoot, worktreeDir, branch, baseSha };
+}
+
 export function gitStatusShort(cwd: string): string {
 	return runGit(["status", "--short"], cwd);
 }
