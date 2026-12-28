@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import * as clack from "@clack/prompts";
 import { Command } from "@commander-js/extra-typings";
 import { probeAcpAgent, resolveAdapterCommand, runAcpPrompt } from "./acp.ts";
+import { startMcpStdioServer } from "./mcp.ts";
 import {
 	buildOpencodeConfigContent,
 	listOpencodeModels,
@@ -811,6 +812,19 @@ program
 			}
 		} catch (err) {
 			exitWithError(err, opts.json);
+		}
+	});
+
+program
+	.command("mcp")
+	.description("Start the stdio MCP server for any harness to coordinate runs.")
+	.option("--cwd <dir>", "Working directory for .skein/ store")
+	.action(async (opts) => {
+		try {
+			await startMcpStdioServer(opts.cwd ? resolve(opts.cwd) : process.cwd());
+		} catch (err) {
+			process.stderr.write(`mcp error: ${formatError(err)}\n`);
+			process.exit(EXIT_FAILED);
 		}
 	});
 
