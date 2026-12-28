@@ -1,0 +1,38 @@
+{
+	"name": "@asdacffgg/skein",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Daemonless agent dispatcher. Configure model profiles with a CLI, drive agents over ACP, coordinate from any harness over MCP.",
+	"type": "module",
+	"packageManager": "pnpm@11.21.0",
+	"engines": {
+		"node": ">=24"
+	},
+	"bin": {
+		"skein": "./dist/cli.mjs"
+	},
+	"scripts": {
+		"dev": "node src/cli.ts",
+		"build": "tsdown",
+		"typecheck": "tsc --noEmit",
+		"lint": "biome check .",
+		"format": "biome check --write .",
+		"test": "vitest run",
+		"check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+	},
+	"dependencies": {
+		"@agentclientprotocol/sdk": "^2.16.1",
+		"@clack/prompts": "^1.9.0",
+		"@commander-js/extra-typings": "^15.1.0",
+		"commander": "^15.1.0",
+		"smol-toml": "^1.9.1",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@types/node": "^26.6.12",
+		"tsdown": "^0.23.13",
+		"typescript": "^7.1.2",
+		"vitest": "^5.1.2"
+	}
+}
