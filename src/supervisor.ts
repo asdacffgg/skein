@@ -22,7 +22,7 @@ import {
 	writeJsonAtomic,
 	writeSupervisorInfo,
 } from "./store.ts";
-import { createTaskWorktree } from "./worktree.ts";
+import { createTaskWorktree, isWorktreeUnchanged, removeWorktree } from "./worktree.ts";
 
 export type SupervisorOptions = {
 	storeCwd?: string;
@@ -125,11 +125,15 @@ export async function runSupervisor(
 		let taskCwd = runCwd;
 		let worktree: string | undefined;
 		let branch: string | undefined;
+		let wtRepoRoot: string | undefined;
+		let wtBaseSha: string | undefined;
 		if (spec.workspace === "worktree") {
 			const wt = createTaskWorktree(runCwd, runId, spec.id, nextAttempt);
 			taskCwd = wt.worktreeDir;
 			worktree = wt.worktreeDir;
 			branch = wt.branch;
+			wtRepoRoot = wt.repoRoot;
+			wtBaseSha = wt.baseSha;
 			writeJsonAtomic(attemptMetaPath(runId, spec.id, nextAttempt, storeCwd), {
 				...initialMeta,
 				worktree,
@@ -170,6 +174,13 @@ export async function runSupervisor(
 					storeCwd,
 				);
 			} finally {
+				if (worktree && wtRepoRoot && wtBaseSha && isWorktreeUnchanged(worktree, wtBaseSha)) {
+					try {
+						removeWorktree(wtRepoRoot, worktree, { deleteBranch: true, branch });
+					} catch {
+						// Best-effort cleanup; remaining worktrees can be cleared with `skein gc`.
+					}
+				}
 				inFlight.delete(spec.id);
 			}
 		})();

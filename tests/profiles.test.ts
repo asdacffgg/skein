@@ -62,6 +62,9 @@ describe("parseVerdict", () => {
 		expect(parseVerdict("PASS: all checks passed")).toBe("PASS");
 		expect(parseVerdict("**ISSUES** - found 2 bugs")).toBe("ISSUES");
 		expect(parseVerdict("## BLOCKED\nWaiting on credentials")).toBe("BLOCKED");
+		expect(parseVerdict("I'll locate and read the file first.ISSUES: found edge case")).toBe(
+			"ISSUES",
+		);
 		expect(parseVerdict("PONG")).toBeUndefined();
 	});
 });

@@ -51,7 +51,14 @@ import {
 	requestTaskCancel,
 } from "./store.ts";
 import { runSupervisor, spawnSupervisorDetached } from "./supervisor.ts";
-import { createExecWorktree } from "./worktree.ts";
+import {
+	collectGarbage,
+	createExecWorktree,
+	findRepoRoot,
+	listRepoWorktrees,
+	removeWorktree,
+	resolveWorktreeRoot,
+} from "./worktree.ts";
 
 function parseMcpFlag(raw: string | undefined): McpPolicy {
 	if (!raw || raw === "none") return "none";
@@ -872,6 +879,123 @@ program
 			const ok =
 				result.status === "ok" && result.verdict !== "ISSUES" && result.verdict !== "BLOCKED";
 			process.exit(ok ? EXIT_OK : EXIT_FAILED);
+		} catch (err) {
+			exitWithError(err, opts.json);
+		}
+	});
+
+const worktreeCmd = program.command("worktree").description("Inspect and remove skein worktrees.");
+
+worktreeCmd
+	.command("ls")
+	.description("List skein-managed worktrees for the current repository.")
+	.option("--cwd <dir>", "Repository directory")
+	.option("--json", "Output JSON", false)
+	.action((opts) => {
+		try {
+			const cwd = opts.cwd ? resolve(opts.cwd) : process.cwd();
+			const root = resolveWorktreeRoot();
+			const worktrees = listRepoWorktrees(cwd, root);
+			if (opts.json) {
+				writeJson({ worktreeRoot: root, worktrees });
+				return;
+			}
+			if (worktrees.length === 0) {
+				process.stdout.write(`No skein worktrees found (root=${root}).\n`);
+				return;
+			}
+			for (const wt of worktrees) {
+				const flags = [wt.dirty ? "dirty" : "clean", wt.merged ? "merged" : "unmerged"].join(",");
+				process.stdout.write(`${flags.padEnd(16)} ${(wt.branch ?? "-").padEnd(36)} ${wt.path}\n`);
+			}
+		} catch (err) {
+			exitWithError(err, opts.json);
+		}
+	});
+
+worktreeCmd
+	.command("rm")
+	.argument("<target>", "Run ID or worktree path")
+	.description("Remove skein worktrees matching a run ID or exact path.")
+	.option("--cwd <dir>", "Repository directory")
+	.option("--force", "Remove even if uncommitted changes exist", false)
+	.option("--delete-branch", "Delete branch when already merged", false)
+	.option("--json", "Output JSON", false)
+	.action((target, opts) => {
+		try {
+			const cwd = opts.cwd ? resolve(opts.cwd) : process.cwd();
+			const repoRoot = findRepoRoot(cwd);
+			const all = listRepoWorktrees(repoRoot);
+			const matches = all.filter(
+				(wt) =>
+					resolve(wt.path).toLowerCase() === resolve(target).toLowerCase() ||
+					(wt.branch?.startsWith(`skein/${target}/`) ?? false) ||
+					wt.path.includes(target),
+			);
+			if (matches.length === 0) {
+				exitWithError(`No skein worktree matches "${target}".`, opts.json);
+			}
+			const results = matches.map((wt) => {
+				if (wt.dirty && !opts.force) {
+					return { path: wt.path, branch: wt.branch, removed: false, skipped: "dirty" };
+				}
+				const out = removeWorktree(repoRoot, wt.path, {
+					force: opts.force,
+					deleteBranch: opts.deleteBranch,
+					branch: wt.branch,
+				});
+				return { path: wt.path, branch: wt.branch, ...out };
+			});
+			if (opts.json) {
+				writeJson({ ok: true, results });
+				return;
+			}
+			for (const r of results) {
+				const status = r.removed ? "REMOVED" : "SKIPPED";
+				process.stdout.write(`${status}  ${r.path}\n`);
+			}
+		} catch (err) {
+			exitWithError(err, opts.json);
+		}
+	});
+
+program
+	.command("gc")
+	.description("Remove unchanged, merged, or old skein worktrees and prune git metadata.")
+	.option("--cwd <dir>", "Repository directory")
+	.option("--dry-run", "Show what would be removed without deleting", false)
+	.option("--older-than <days>", "Also remove worktrees older than N days")
+	.option("--delete-branches", "Delete branches that are already merged", false)
+	.option("--force", "Also remove dirty worktrees", false)
+	.option("--json", "Output JSON", false)
+	.action((opts) => {
+		try {
+			const cwd = opts.cwd ? resolve(opts.cwd) : process.cwd();
+			const olderThanDays = opts.olderThan !== undefined ? Number(opts.olderThan) : undefined;
+			const actions = collectGarbage(cwd, {
+				dryRun: opts.dryRun,
+				olderThanDays:
+					olderThanDays !== undefined && Number.isFinite(olderThanDays) ? olderThanDays : undefined,
+				deleteBranches: opts.deleteBranches,
+				force: opts.force,
+			});
+			if (opts.json) {
+				writeJson({ dryRun: opts.dryRun, actions });
+				return;
+			}
+			if (actions.length === 0) {
+				process.stdout.write("Nothing to clean.\n");
+				return;
+			}
+			for (const a of actions) {
+				const verb = opts.dryRun ? "WOULD_REMOVE" : a.removed ? "REMOVED" : "SKIPPED";
+				const extra = a.skippedReason
+					? ` (${a.skippedReason})`
+					: a.branchDeleted
+						? " (branch deleted)"
+						: "";
+				process.stdout.write(`${verb.padEnd(13)} ${a.reason.padEnd(11)} ${a.path}${extra}\n`);
+			}
 		} catch (err) {
 			exitWithError(err, opts.json);
 		}
